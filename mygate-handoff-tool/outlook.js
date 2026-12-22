@@ -21,6 +21,7 @@
   if (window.__AIO_OUTLOOK_INJECTED) return
   window.__AIO_OUTLOOK_INJECTED = true
   const signatures = new WeakMap()
+  const SIGNATURE_GAP_LINES = 2
 
   function sleep(ms) {
     return new Promise((r) => setTimeout(r, ms))
@@ -179,10 +180,80 @@
   function subjectInput() {
     const cands = [
       ...document.querySelectorAll(
-        'input[aria-label*="subject" i], input[placeholder*="subject" i], textarea[aria-label*="subject" i], textarea[placeholder*="subject" i], [data-testid*="subject"] input, [data-testid*="subject"] textarea, [data-automation-id*="subject"] input, [data-automation-id*="subject"] textarea',
+        'input[aria-label*="subject" i], input[placeholder*="subject" i], textarea[aria-label*="subject" i], textarea[placeholder*="subject" i], input[name="subject" i], input[id="subject" i], [data-testid*="subject" i] input, [data-automation-id*="subject" i] input, [data-testid*="subject" i] textarea, [data-automation-id*="subject" i] textarea, [contenteditable="true"][aria-label*="subject" i], [contenteditable="true"][data-placeholder*="subject" i], [role="textbox"][aria-label*="subject" i], [data-testid*="subject" i][contenteditable="true"], [data-automation-id*="subject" i][contenteditable="true"]',
       ),
     ]
-    return cands.find(isVisible) || null
+    return cands.find(el => isVisible(el) && !el.disabled && !el.readOnly && !el.closest('[role="search"]')) || null
+  }
+
+  function subjectValue(el) {
+    if (!el) return ''
+    return typeof el.value === 'string' ? el.value : (el.textContent || '')
+  }
+
+  function isDefaultReplySubject(value) {
+    const clean = String(value || '').replace(/[\u200b-\u200e\ufeff]/g, '').trim()
+    return /^re:\s*mygate complaint summary\.$/i.test(clean)
+  }
+
+  function dispatchSubjectEvents(el, value) {
+    const inputEvent = typeof InputEvent === 'function'
+      ? new InputEvent('input', { bubbles: true, inputType: 'insertText', data: value })
+      : new Event('input', { bubbles: true })
+    el.dispatchEvent(inputEvent)
+    el.dispatchEvent(new Event('change', { bubbles: true }))
+  }
+
+  function setSubjectValue(el, value) {
+    if (typeof el.value === 'string') {
+      try {
+        el.focus()
+        if (typeof el.select === 'function') el.select()
+        if (document.execCommand('insertText', false, value) && el.value === value) {
+          dispatchSubjectEvents(el, value)
+          return true
+        }
+      } catch (e) {}
+      const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype
+      const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set
+      if (setter) setter.call(el, value)
+      else el.value = value
+      dispatchSubjectEvents(el, value)
+      return subjectValue(el) === value
+    }
+    el.focus()
+    try {
+      const range = document.createRange()
+      range.selectNodeContents(el)
+      const selection = window.getSelection()
+      selection.removeAllRanges()
+      selection.addRange(range)
+      document.execCommand('insertText', false, value)
+    } catch (e) {}
+    if (String(el.textContent || '').trim() !== value) el.textContent = value
+    dispatchSubjectEvents(el, value)
+    return true
+  }
+
+  async function normalizeReplySubject() {
+    // Run this last, after Outlook has populated and settled the draft subject.
+    // Editing while Outlook is still hydrating causes RE: -> no RE: -> RE: flicker.
+    let last = null
+    let stable = 0
+    for (let i = 0; i < 30; i++) {
+      const input = subjectInput()
+      const current = input ? subjectValue(input).trim() : ''
+      if (current === 'Mygate Complaint Summary.') return { ok: true, changed: false }
+      if (current && !isDefaultReplySubject(current)) return { ok: true, changed: false }
+      if (current && current === last) stable++
+      else { last = current; stable = 0 }
+      if (current && stable >= 5) break
+      await sleep(100)
+    }
+    const input = subjectInput()
+    if (!input || !isDefaultReplySubject(subjectValue(input))) return { ok: true, changed: false }
+    setSubjectValue(input, 'Mygate Complaint Summary.')
+    return { ok: true, changed: true }
   }
 
   function bodyEditable() {
@@ -467,6 +538,27 @@
     } finally { attaching = false }
   }
 
+  function stripLeadingBlankSignature(html) {
+    const template = document.createElement('template')
+    template.innerHTML = html || ''
+    const isBlank = node => {
+      if (node.nodeType === Node.TEXT_NODE) {
+        return !node.textContent.replace(/[\s\u00a0\u200b-\u200d\ufeff]/g, '')
+      }
+      if (node.nodeType === Node.COMMENT_NODE) return true
+      if (node.nodeType !== Node.ELEMENT_NODE) return false
+      if (node.tagName === 'BR') return true
+      if (node.querySelector('img, svg, hr, table, video, canvas, iframe')) return false
+      const style = node.getAttribute('style') || ''
+      if (/border|background|url\s*\(/i.test(style)) return false
+      return !(node.textContent || '').replace(/[\s\u00a0\u200b-\u200d\ufeff]/g, '')
+    }
+    while (template.content.firstChild && isBlank(template.content.firstChild)) {
+      template.content.firstChild.remove()
+    }
+    return template.innerHTML
+  }
+
   // ---------------------------------------------------------------------------
   // Operations
   // ---------------------------------------------------------------------------
@@ -535,9 +627,9 @@
       const selection = window.getSelection()
       selection.removeAllRanges()
       selection.addRange(range)
-      const signature = keepSig ? existing : String(p.fallbackSignatureHtml || '')
+      const signature = keepSig ? stripLeadingBlankSignature(existing) : String(p.fallbackSignatureHtml || '')
       const html = '<div data-mygate-handoff-body="true">' + String(p.html) + '</div>' +
-        (signature ? '<br>'.repeat(10) + '<div data-mygate-handoff-signature="true">' + signature + '</div>' : '')
+        (signature ? '<br>'.repeat(SIGNATURE_GAP_LINES) + '<div data-mygate-handoff-signature="true">' + signature + '</div>' : '')
       const done = document.execCommand('insertHTML', false, html)
       if (!done) el.innerHTML = html
       el.blur()
@@ -546,6 +638,10 @@
 
     async attach(p) {
       return attachFiles(p.files || [])
+    },
+
+    async subject() {
+      return normalizeReplySubject()
     },
 
     async status() {

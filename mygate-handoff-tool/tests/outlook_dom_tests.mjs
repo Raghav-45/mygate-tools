@@ -28,7 +28,7 @@ if (!browser) {
         <div id="suggestion" role="option" hidden></div>
         <div id="attachments" data-automation-id="attachments"></div>
         <input id="upload" type="file" multiple hidden>
-        <div id="editor" contenteditable="true" role="textbox" aria-label="Message body"><p>Existing Outlook signature</p><img alt="Existing signature logo" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"><blockquote>Earlier report history</blockquote></div>
+        <div id="editor" contenteditable="true" role="textbox" aria-label="Message body"><p><br></p><div><br></div><p>Existing Outlook signature</p><img alt="Existing signature logo" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"><blockquote>Earlier report history</blockquote></div>
       </main><script>
       const normalTimeout = window.setTimeout.bind(window);
       window.setTimeout = (fn, ms, ...args) => normalTimeout(fn, Math.min(ms || 0, 5), ...args);
@@ -45,11 +45,12 @@ if (!browser) {
       const cc = document.getElementById('cc');
       const suggestion = document.getElementById('suggestion');
       let replyClicks = 0, newMailClicks = 0, disabledReplyClicks = 0;
+      let nextReplySubject = 'RE: Mygate Complaint Summary.';
       document.getElementById('disabled-reply-all').onclick = () => {disabledReplyClicks++};
       document.getElementById('reply-all').onclick = () => {
         replyClicks++;
         document.getElementById('compose').hidden = false;
-        document.querySelector('[aria-label="Subject"]').value = 'Re: Mygate Complaint Summary.';
+        document.querySelector('[aria-label="Subject"]').value = nextReplySubject;
       };
       document.getElementById('new-mail').onclick = () => {newMailClicks++};
       let suggestionEditor = to;
@@ -126,7 +127,10 @@ if (!browser) {
         check(result.ok && !result.reused && replyClicks === 1, 'The open sent report did not open a reply-all draft');
         check(disabledReplyClicks === 0, 'The disabled Outlook toolbar reply button was clicked');
         document.querySelector('section[role="main"]').setAttribute('aria-label','Reading Pane');
-        check(document.querySelector('[aria-label="Subject"]').value === 'Re: Mygate Complaint Summary.', 'The native reply subject changed');
+        const subjectField = document.querySelector('[aria-label="Subject"]');
+        check(subjectField.value === 'RE: Mygate Complaint Summary.', 'Reply-all touched the subject before the final subject step');
+        result = await run('subject', {subject:'Mygate Complaint Summary.'});
+        check(result.ok && result.changed && subjectField.value === 'Mygate Complaint Summary.', 'The final subject step did not normalize the default reply subject');
         result = await run('replyAll', replyPayload);
         check(result.ok && result.reused && replyClicks === 1, 'Retry opened a second reply instead of reusing its own draft');
         result = await run('replyAll', {...replyPayload,draftKey:'batch-2'});
@@ -166,6 +170,14 @@ if (!browser) {
         check((editor.textContent.match(/Existing Outlook signature/g) || []).length === 1 && !editor.textContent.includes('Fallback signature'), 'Existing signature was duplicated or combined with the fallback');
         check(editor.querySelectorAll('img[alt="Existing signature logo"]').length === 1, 'The native signature logo was removed or duplicated');
         check((editor.textContent.match(/Earlier report history/g) || []).length === 1, 'The quoted report history was removed or duplicated');
+        const ordered = [...editor.querySelectorAll('*')];
+        const tableIndex = ordered.indexOf(editor.querySelector('table'));
+        const signatureIndex = ordered.indexOf(editor.querySelector('[data-mygate-handoff-signature]'));
+        const gapBreaks = ordered.slice(tableIndex + 1, signatureIndex).filter(el => el.tagName === 'BR').length;
+        check(gapBreaks === 2, 'Outlook signature gap below table is not 2 line breaks: ' + gapBreaks);
+        const insertedSignature = editor.querySelector('[data-mygate-handoff-signature]');
+        check(insertedSignature.firstElementChild?.textContent.includes('Existing Outlook signature'),
+          'Leading blank lines remained at the top of the preserved signature');
         check(document.getElementById('previous-message').textContent === 'Previous sent report and its attachments', 'The original sent message outside the editor changed');
         check(to.innerHTML === nativeTo && cc.innerHTML === nativeCc && document.getElementById('bcc').value === '', 'Draft preparation changed native To/Cc/Bcc recipients');
         const emptyEditor = editor.cloneNode(false);
@@ -173,6 +185,21 @@ if (!browser) {
         editor.replaceWith(emptyEditor);
         await run('body', payload);
         check(emptyEditor.textContent.includes('Fallback signature'), 'Fallback signature missing when Outlook has no signature');
+
+        // Only the exact default reply subject is normalized.
+        document.getElementById('compose').hidden = true;
+        const subjectInput = document.querySelector('[aria-label="Subject"]');
+        const currentEditor = document.getElementById('editor');
+        for (const el of [subjectInput, currentEditor]) {
+          el.removeAttribute('data-mygate-handoff-draft');
+          el.removeAttribute('data-mygate-handoff-reply');
+          el.removeAttribute('data-mygate-handoff-reply-source');
+        }
+        nextReplySubject = 'Re: Mygate Complaint Summary. (updated)';
+        result = await run('replyAll', {draftKey:'batch-3',subject:'Mygate Complaint Summary.'});
+        check(result.ok && !result.reused && replyClicks === 2 && subjectInput.value === nextReplySubject, 'Reply-all changed a non-default Re: subject');
+        result = await run('subject', {subject:'Mygate Complaint Summary.'});
+        check(result.ok && !result.changed && subjectInput.value === nextReplySubject, 'A non-default Re: subject was changed');
         document.body.dataset.testResult = 'PASS';
       })().catch(error => {document.body.dataset.testResult = error.message});
       </script>`
@@ -184,6 +211,48 @@ if (!browser) {
     assert.equal(result.status, 0, result.stderr)
     const outcome = result.stdout.match(/data-test-result="([^"]*)"/)?.[1]
     assert.equal(outcome, 'PASS', outcome || 'Outlook DOM check did not finish')
+
+    const editableSubjectFixture = `<!doctype html><meta charset="utf-8">
+      <style>body{min-height:1200px}main{width:750px;height:500px}div[contenteditable]{width:700px;display:block}#subject{min-height:30px}#editor{height:250px}</style>
+      <section role="main" aria-label="Reading Pane"><h3>Mygate Complaint Summary.</h3>
+        <button id="reply-all" aria-label="Reply all">Reply all</button></section>
+      <main id="compose" hidden><div id="to" contenteditable="true" aria-label="To" style="min-height:30px"></div>
+        <div id="subject" contenteditable="true" role="textbox" aria-label="Subject"></div>
+        <div id="editor" contenteditable="true" role="textbox" aria-label="Message body"></div></main>
+      <script>
+      const normalTimeout = window.setTimeout.bind(window);
+      window.setTimeout = (fn, ms, ...args) => normalTimeout(fn, Math.min(ms || 0, 5), ...args);
+      let listener;
+      const shim = {runtime:{onMessage:{addListener: fn => {listener = fn}}}};
+      const pageLocation = {href:'https://outlook.cloud.microsoft/mail/sentitems/id/previous-report'};
+      new Function('chrome', 'location', ${JSON.stringify(source)})(shim, pageLocation);
+      new Function(${JSON.stringify(template)})();
+      const run = (op, payload = {}) => new Promise(resolve => listener({aio:op,payload}, {}, resolve));
+      const check = (ok, message) => {if (!ok) throw new Error(message)};
+      document.getElementById('reply-all').onclick = () => {
+        document.getElementById('compose').hidden = false;
+        window.setTimeout(() => {
+          document.getElementById('subject').textContent = 'RE: Mygate Complaint Summary.';
+        }, 120);
+      };
+      (async () => {
+        const result = await run('replyAll', {draftKey:'batch-editable-subject',subject:'Mygate Complaint Summary.'});
+        check(result.ok && !result.reused, 'Reply did not open with an editable subject');
+        const subjectResult = await run('subject', {subject:'Mygate Complaint Summary.'});
+        check(subjectResult.ok && subjectResult.changed, 'Final subject step did not run for editable subject');
+        check(document.getElementById('subject').textContent.trim() === 'Mygate Complaint Summary.',
+          'Delayed editable reply subject was not normalized: ' + document.getElementById('subject').textContent);
+        document.body.dataset.testResult = 'PASS';
+      })().catch(error => {document.body.dataset.testResult = error.message});
+      </script>`
+    const editableSubjectFile = path.join(temporary, 'outlook-editable-subject.html')
+    fs.writeFileSync(editableSubjectFile, editableSubjectFixture)
+    const editableSubjectResult = spawnSync(browser, ['--headless', '--no-sandbox', '--disable-gpu', '--no-first-run',
+      `--user-data-dir=${path.join(temporary, 'profile-editable-subject')}`, '--virtual-time-budget=10000', '--dump-dom', `file://${editableSubjectFile}`],
+    { encoding: 'utf8', timeout: 30000, maxBuffer: 1024 * 1024 })
+    assert.equal(editableSubjectResult.status, 0, editableSubjectResult.stderr)
+    const editableSubjectOutcome = editableSubjectResult.stdout.match(/data-test-result="([^"]*)"/)?.[1]
+    assert.equal(editableSubjectOutcome, 'PASS', editableSubjectOutcome || 'Editable subject check did not finish')
     console.log('PASS: real Outlook script preserves native To/Cc/Bcc, attachments, retries, signatures, logo, and quoted history')
   } finally { fs.rmSync(temporary, { recursive: true, force: true }) }
 }

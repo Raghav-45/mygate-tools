@@ -23,7 +23,7 @@ async function openReply(tabId, payload) {
 
 const CAPS_PROBE_FN = () => ({
   subj: !!(
-    document.querySelector('input[placeholder*="subject" i], input[aria-label*="subject" i], textarea[placeholder*="subject" i]')
+    document.querySelector('input[placeholder*="subject" i], input[aria-label*="subject" i], textarea[placeholder*="subject" i], [contenteditable="true"][aria-label*="subject" i], [data-testid*="subject" i], [data-automation-id*="subject" i]')
   ),
   body: !!document.querySelector('[contenteditable="true"]'),
   to: !!document.querySelector('[aria-label="To"], input[placeholder*="email address" i]'),

@@ -207,6 +207,7 @@ async function draft(cfg) {
       throw new Error('Some attachments could not be verified. Check the reply and attach any missing files from Downloads; uploads will not be repeated automatically.')
     }
   }
+  await command('subject', { subject: cfg.subject }, 15000)
   await aioLog('Outlook reply draft prepared. Review it in Outlook and send when ready.', 'ok')
   await aioSetState({ phase: 'done', pct: 100, email: { status: 'drafted', sourceUrl: reply.sourceUrl },
     stepText: 'Reply draft ready for review.', error: null })

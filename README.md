@@ -25,8 +25,10 @@ Five tools for the MyGate admin dashboard — all Chrome (Manifest V3) extension
 2. Open the previous report email in **Outlook → Sent Items**. From that Outlook
    tab, open the extension and click **Prepare Reply Draft**. The tool checks the
    open report's subject and uses Outlook's **Reply all** so the daily report stays
-   in the same conversation. It keeps the native reply subject, existing recipients,
-   signature and quoted history. To/Cc are inherited from Reply all and can be
+   in the same conversation. It keeps the existing recipients, signature and quoted
+   history; the exact default reply subject `Re: Mygate Complaint Summary.` is
+   normalized to `Mygate Complaint Summary.`, while other reply subjects are kept.
+   To/Cc are inherited from Reply all and can be
    edited directly in Outlook; the extension never enters recipients again. It
    inserts the new Pending Tickets table when available, and attaches the newly
    generated Master Dump and Analysis. Review the draft and send it manually.

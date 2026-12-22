@@ -107,9 +107,10 @@
   }
 
   /**
-   * Full body: greeting + optional table + static signature fallback.
-   * (When Outlook already has a signature in the fresh compose, the content
-   * script preserves it and this static part is replaced by it.)
+   * Full body: greeting + optional table.
+   * The signature and the gap above it are appended by outlook.js, because
+   * the content script preserves Outlook's native signature instead of using
+   * a static signatureHtml string.
    */
   function buildBodyHtml(opts) {
     const o = opts || {}
@@ -120,9 +121,6 @@
         `<p style="margin:0;">Please find the attached My Gate Complaint Summary for your reference</p>`,
     )
     if (o.tableHtml) parts.push(`<br>`, o.tableHtml)
-    if (o.signatureHtml) {
-      parts.push(`<br><br><br><br><br><br><br><br><br><br>`, o.signatureHtml)
-    }
     parts.push('</div>')
     return parts.join('')
   }
