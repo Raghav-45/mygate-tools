@@ -159,6 +159,12 @@ assert.deepEqual(Array.from(initial.cfg.slots), ['report', 'dump', 'analysis'])
 assert.equal(initial.cfg.requestDelayMs, undefined)
 assert.equal(initial.cfg.to, undefined)
 assert.equal(initial.cfg.cc, undefined)
+const today = vm.runInContext('todayStr()', defaults.context)
+assert.equal(initial.cfg.toDate, today)
+defaults.store.handoffCfg = { ...params, toDate: '2000-01-01' }
+assert.equal((await defaults.request({ type: 'HANDOFF_GET_STATE' })).cfg.toDate, today,
+  'Report Till kept a stale saved date instead of defaulting to today')
+console.log('PASS: Report Till defaults to today instead of a stale saved date')
 defaults.store.handoffCfg = { to: ['legacy@example.invalid'], cc: ['Ashok Kumar'] }
 const legacyRecipients = (await defaults.request({ type: 'HANDOFF_GET_STATE' })).cfg
 assert.equal(legacyRecipients.to, undefined)

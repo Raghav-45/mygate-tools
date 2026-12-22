@@ -43,8 +43,11 @@ function removeObsoleteSettings(cfg) {
 }
 async function getCfg() {
   const { handoffCfg } = await chrome.storage.local.get('handoffCfg')
-  return removeObsoleteSettings({ fromDate: '2024-01-01', toDate: todayStr(), slots: DEFAULT_SLOTS,
-    subject: self.EmailTemplate.DEFAULTS.subject, includeTable: true, ...handoffCfg })
+  const toDate = todayStr()
+  return removeObsoleteSettings({ fromDate: '2024-01-01', toDate, slots: DEFAULT_SLOTS,
+    subject: self.EmailTemplate.DEFAULTS.subject, includeTable: true, ...handoffCfg,
+    // Report Till is a daily default like the standalone tools, not a saved preference.
+    toDate })
 }
 function validateCfg(cfg) {
   removeObsoleteSettings(cfg)
