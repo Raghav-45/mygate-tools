@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "MyGate Handoff Tool",
-  "version": "1.0.0",
+  "version": "0.0.9",
   "description": "Generate and download selected MyGate workbooks in order, then prepare the Outlook email independently. Summary is optional.",
   "permissions": [
     "storage",
